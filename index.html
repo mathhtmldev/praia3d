@@ -28,7 +28,163 @@ Hora do dia<input id="hora" type="range" min="0" max="24" step="0.1" value="10">
 <div id="pad"></div>
 <div class="p" id="cr" style="right:8px;max-width:220px;max-height:50vh;overflow:auto"><details id="craft"><summary>Criar ferramentas</summary></details></div>
 <div id="btns"><button data-k="Space">Pular</button><button data-k="ShiftLeft">Correr</button><button data-k="KeyC">Agachar</button><button data-k="q">Usar (Q)</button><button data-k="e">Soltar (E)</button></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* mini3d: motor WebGL embutido com a parte da API do three.js que o jogo usa (funciona offline) */
+(()=>{
+class V3{constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z}
+set(x,y,z){this.x=x;this.y=y;this.z=z;return this}copy(v){return this.set(v.x,v.y,v.z)}clone(){return new V3(this.x,this.y,this.z)}
+add(v){return this.set(this.x+v.x,this.y+v.y,this.z+v.z)}sub(v){return this.set(this.x-v.x,this.y-v.y,this.z-v.z)}subVectors(a,b){return this.copy(a).sub(b)}
+addScaledVector(v,s){return this.set(this.x+v.x*s,this.y+v.y*s,this.z+v.z*s)}multiplyScalar(s){return this.set(this.x*s,this.y*s,this.z*s)}divideScalar(s){return this.multiplyScalar(s?1/s:0)}
+dot(v){return this.x*v.x+this.y*v.y+this.z*v.z}cross(v){return this.set(this.y*v.z-this.z*v.y,this.z*v.x-this.x*v.z,this.x*v.y-this.y*v.x)}
+length(){return Math.hypot(this.x,this.y,this.z)}distanceTo(v){return Math.hypot(this.x-v.x,this.y-v.y,this.z-v.z)}
+normalize(){return this.divideScalar(this.length())}setLength(l){return this.normalize().multiplyScalar(l)}
+clampLength(a,b){const l=this.length();return this.divideScalar(l||1).multiplyScalar(Math.max(a,Math.min(b,l)))}
+lerp(v,t){return this.set(this.x+(v.x-this.x)*t,this.y+(v.y-this.y)*t,this.z+(v.z-this.z)*t)}
+applyQuaternion(q){const{x,y,z}=this,a=q.x,b=q.y,c=q.z,w=q.w,tx=2*(b*z-c*y),ty=2*(c*x-a*z),tz=2*(a*y-b*x);return this.set(x+w*tx+b*tz-c*ty,y+w*ty+c*tx-a*tz,z+w*tz+a*ty-b*tx)}
+applyEuler(e){return this.applyQuaternion(new Qt().setFromEuler(e))}
+fromBufferAttribute(a,i){return this.set(a.getX(i),a.getY(i),a.getZ(i))}
+applyM(m){const{x,y,z}=this,e=m.e;return this.set(e[0]*x+e[4]*y+e[8]*z+e[12],e[1]*x+e[5]*y+e[9]*z+e[13],e[2]*x+e[6]*y+e[10]*z+e[14])}
+transformDirection(m){const{x,y,z}=this,e=m.e;return this.set(e[0]*x+e[4]*y+e[8]*z,e[1]*x+e[5]*y+e[9]*z,e[2]*x+e[6]*y+e[10]*z).normalize()}}
+class V2{set(x,y){this.x=x;this.y=y;return this}}
+class V4{constructor(x,y,z,w){this.set(x,y,z,w)}set(x,y,z,w){this.x=x;this.y=y;this.z=z;this.w=w;return this}}
+class Qt{constructor(x=0,y=0,z=0,w=1){this.set(x,y,z,w)}set(x,y,z,w){this.x=x;this.y=y;this.z=z;this.w=w;return this}
+copy(q){return this.set(q.x,q.y,q.z,q.w)}clone(){return new Qt().copy(this)}
+invert(){return this.set(-this.x,-this.y,-this.z,this.w)}
+mul(a,b){return this.set(a.x*b.w+a.w*b.x+a.y*b.z-a.z*b.y,a.y*b.w+a.w*b.y+a.z*b.x-a.x*b.z,a.z*b.w+a.w*b.z+a.x*b.y-a.y*b.x,a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z)}
+multiply(q){return this.mul(this,q)}
+axis(v,a){const s=Math.sin(a/2);return this.set(v.x*s,v.y*s,v.z*s,Math.cos(a/2))}
+setFromEuler(e){this.set(0,0,0,1);for(const k of e.order){const a=k.toLowerCase();this.multiply(new Qt().axis({x:+(a=='x'),y:+(a=='y'),z:+(a=='z')},e[a]))}return this}
+setFromUnitVectors(a,b){let w=a.dot(b)+1,v=a.clone().cross(b);if(w<1e-6){w=0;v=Math.abs(a.x)>.9?new V3(0,0,1):new V3(1,0,0).cross(a)}const l=Math.hypot(v.x,v.y,v.z,w);return this.set(v.x/l,v.y/l,v.z/l,w/l)}}
+
+class Eu{constructor(x=0,y=0,z=0,o='XYZ'){this._x=x;this._y=y;this._z=z;this.order=o;this.d=1}
+set(x,y,z,o){this._x=x;this._y=y;this._z=z;if(o)this.order=o;this.d=1;return this}}
+for(const k of'xyz')Object.defineProperty(Eu.prototype,k,{get(){return this['_'+k]},set(v){this['_'+k]=v;this.d=1}});
+class Col{constructor(h=0xffffff){this.set(h)}set(h){this.r=(h>>16&255)/255;this.g=(h>>8&255)/255;this.b=(h&255)/255;return this}
+copy(c){this.r=c.r;this.g=c.g;this.b=c.b;return this}lerp(c,t){this.r+=(c.r-this.r)*t;this.g+=(c.g-this.g)*t;this.b+=(c.b-this.b)*t;return this}}
+const mm=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o};
+const compose=(p,q,s)=>{const{x,y,z,w}=q;return new Float32Array([(1-2*(y*y+z*z))*s.x,2*(x*y+z*w)*s.x,2*(x*z-y*w)*s.x,0,2*(x*y-z*w)*s.y,(1-2*(x*x+z*z))*s.y,2*(y*z+x*w)*s.y,0,2*(x*z+y*w)*s.z,2*(y*z-x*w)*s.z,(1-2*(x*x+y*y))*s.z,0,p.x,p.y,p.z,1])};
+class Obj{constructor(){this.position=new V3();this.rotation=new Eu();this._q=new Qt();this.scale=new V3(1,1,1);this.scale.setScalar=v=>this.scale.set(v,v,v);this.children=[];this.parent=null;this.visible=true;this.userData={};this.matrixWorld={e:compose(this.position,this._q,this.scale)}}
+get quaternion(){if(this.rotation.d){this._q.setFromEuler(this.rotation);this.rotation.d=0}return this._q}
+add(...a){for(const o of a){o.parent?.remove(o);o.parent=this;this.children.push(o)}return this}
+remove(o){const i=this.children.indexOf(o);if(i>=0){this.children.splice(i,1);o.parent=null}}
+traverse(f){f(this);for(const c of this.children)c.traverse(f)}
+local(){return compose(this.position,this.quaternion,this.scale)}
+updateWorldMatrix(){this.parent?.updateWorldMatrix();this.matrixWorld.e=this.parent?mm(this.parent.matrixWorld.e,this.local()):this.local()}
+updateMatrixWorld(){const go=(o,p)=>{o.matrixWorld.e=p?mm(p,o.local()):o.local();for(const c of o.children)go(c,o.matrixWorld.e)};this.parent?.updateWorldMatrix();go(this,this.parent?.matrixWorld.e)}
+getWorldQuaternion(o){o.copy(this.quaternion);for(let p=this.parent;p;p=p.parent)o.mul(p.quaternion,o);return o}
+localToWorld(v){this.updateWorldMatrix();return v.applyM(this.matrixWorld)}
+worldToLocal(v){this.updateWorldMatrix();const e=this.matrixWorld.e;v.x-=e[12];v.y-=e[13];v.z-=e[14];const d=i=>(v.x*e[i]+v.y*e[i+1]+v.z*e[i+2])/(e[i]**2+e[i+1]**2+e[i+2]**2);return v.set(d(0),d(4),d(8))}
+attach(o){o.updateWorldMatrix();const e=o.matrixWorld.e,p=new V3(e[12],e[13],e[14]),w=o.getWorldQuaternion(new Qt()),i=this.getWorldQuaternion(new Qt()).invert();o.position.copy(this.worldToLocal(p));o.quaternion.mul(i,w);this.add(o)}
+lookAt(t){this.quaternion.setFromUnitVectors(new V3(0,0,1),t.clone().sub(this.position).normalize())}
+rotateX(a){this.quaternion.multiply(new Qt().axis({x:1,y:0,z:0},a))}
+rotateOnWorldAxis(v,a){const q=this.quaternion;q.mul(new Qt().axis(v,a),q)}}
+class Attr{constructor(a,n){this.array=a;this.itemSize=n;this.count=a.length/n;this.ver=0}set needsUpdate(v){this.ver++}
+getX(i){return this.array[i*this.itemSize]}getY(i){return this.array[i*this.itemSize+1]}getZ(i){return this.array[i*this.itemSize+2]}
+setY(i,v){this.array[i*this.itemSize+1]=v}setXYZ(i,x,y,z){const a=this.array,k=i*this.itemSize;a[k]=x;a[k+1]=y;a[k+2]=z}}
+class FAttr extends Attr{constructor(a,n){super(new Float32Array(a),n)}}
+let gl;
+class Geo{constructor(){this.attributes={};this.index=null;this.type='BufferGeometry';this.range=Infinity}
+setAttribute(n,a){this.attributes[n]=a;return this}setDrawRange(s,c){this.range=c}
+build(p,uv,idx){this.setAttribute('position',new FAttr(p,3));if(uv)this.setAttribute('uv',new FAttr(uv,2));this.index=idx||null;this.computeVertexNormals();return this}
+setFromPoints(pts){const a=pts.flatMap(p=>[p.x,p.y,p.z]),o=this.attributes.position;if(o&&o.array.length==a.length){o.array.set(a);o.needsUpdate=true}else this.setAttribute('position',new FAttr(a,3));return this}
+computeVertexNormals(){const p=this.attributes.position.array,I=this.index,old=this.attributes.normal,n=old&&old.array.length==p.length?old.array.fill(0):new Float32Array(p.length),c=I?I.length:p.length/3;
+for(let t=0;t<c;t+=3){const a=(I?I[t]:t)*3,b=(I?I[t+1]:t+1)*3,d=(I?I[t+2]:t+2)*3,ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2],vx=p[d]-p[a],vy=p[d+1]-p[a+1],vz=p[d+2]-p[a+2],x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;for(const k of[a,b,d]){n[k]+=x;n[k+1]+=y;n[k+2]+=z}}
+if(old&&old.array===n)old.needsUpdate=true;else this.attributes.normal=new Attr(n,3)}
+toNonIndexed(){if(!this.index)return this;const g=new Geo();for(const k in this.attributes){const a=this.attributes[k],o=[];for(const i of this.index)for(let j=0;j<a.itemSize;j++)o.push(a.array[i*a.itemSize+j]);g.setAttribute(k,new FAttr(o,a.itemSize))}return g}
+each(f){const a=this.attributes.position;for(let i=0;i<a.count;i++){const v=new V3().fromBufferAttribute(a,i);f(v);a.setXYZ(i,v.x,v.y,v.z)}a.needsUpdate=true;this.computeVertexNormals();return this}
+rotateX(r){const q=new Qt().axis({x:1,y:0,z:0},r);return this.each(v=>v.applyQuaternion(q))}
+rotateZ(r){const q=new Qt().axis({x:0,y:0,z:1},r);return this.each(v=>v.applyQuaternion(q))}
+translate(x,y,z){return this.each(v=>v.add({x,y,z}))}scale(x,y,z){return this.each(v=>v.set(v.x*x,v.y*y,v.z*z))}
+dispose(){for(const k in this.attributes){const a=this.attributes[k];if(a.buf){gl.deleteBuffer(a.buf);a.buf=null}}}
+sphere(){const a=this.attributes.position;if(this.sv!==a.ver){this.sv=a.ver;let r=0;for(let i=0;i<a.count;i++)r=Math.max(r,Math.hypot(a.getX(i),a.getY(i),a.getZ(i)));this.sr=r}return this.sr}}
+// superfície paramétrica
+function surf(g,sx,sy,f){const p=[],uv=[],I=[];for(let j=0;j<=sy;j++)for(let i=0;i<=sx;i++){p.push(...f(i/sx,j/sy));uv.push(i/sx,1-j/sy)}for(let j=0;j<sy;j++)for(let i=0;i<sx;i++){const a=j*(sx+1)+i,b=a+sx+1;I.push(a,b,a+1,b,b+1,a+1)}return g.build(p,uv,I)}
+const C=Math.cos,S=Math.sin,T=Math.PI*2;
+const geo=(type,make)=>function(...a){const g=new Geo();g.type=type;make(g,...a);return g};
+const Plane=geo('PlaneGeometry',(g,w=1,h=1,sx=1,sy=1)=>surf(g,sx,sy,(u,v)=>[(u-.5)*w,(.5-v)*h,0]));
+const Sphere=geo('SphereGeometry',(g,r=1,ws=8,hs=6,ps=0,pl=T,ts=0,tl=Math.PI)=>surf(g,ws,hs,(u,v)=>{const p=ps+u*pl,t=ts+v*tl;return[-r*C(p)*S(t),r*C(t),r*S(p)*S(t)]}));
+const tube=(g,rt,rb,h,n=8)=>{const rows=[[0,h/2],[rt,h/2],[rb,-h/2],[0,-h/2]],p=[],uv=[];for(let i=0;i<n;i++)for(let k=0;k<3;k++){const P=(a,j)=>[rows[j][0]*S(a/n*T),rows[j][1],rows[j][0]*C(a/n*T)];for(const[a,j]of[[i,k],[i,k+1],[i+1,k],[i+1,k],[i,k+1],[i+1,k+1]]){p.push(...P(a,j));uv.push(a/n,j/3)}}g.build(p,uv)};
+const Cyl=geo('CylinderGeometry',tube),Cone=geo('ConeGeometry',(g,r,h,n)=>tube(g,0,r,h,n));
+const Ring=geo('RingGeometry',(g,a,b,n=8)=>surf(g,n,1,(u,v)=>{const r=b+(a-b)*v;return[r*C(u*T),r*S(u*T),0]}));
+const Circle=geo('CircleGeometry',(g,r,n=8)=>surf(g,n,1,(u,v)=>[r*v*C(u*T),r*v*S(u*T),0]));
+const Torus=geo('TorusGeometry',(g,R,r,rs=8,ts=6,arc=T)=>surf(g,ts,rs,(u,v)=>{const a=u*arc,b=v*T;return[(R+r*C(b))*C(a),(R+r*C(b))*S(a),r*S(b)]}));
+const Box=geo('BoxGeometry',(g,a,b,c)=>{const p=[],uv=[];for(let f=0;f<6;f++){const k=f>>1,s=f&1?1:-1;for(const[u,v]of[[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){const q=[0,0,0];q[k]=s;q[(k+1)%3]=u;q[(k+2)%3]=v;p.push(q[0]*a/2,q[1]*b/2,q[2]*c/2);uv.push((u+1)/2,(v+1)/2)}}g.build(p,uv)});
+const Ico=geo('IcosahedronGeometry',(g,r,d=0)=>{const t=1.618,v=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(a=>new V3(...a).setLength(r)),p=[],uv=[];
+const sp=(a,b,c,n)=>{if(!n){for(const x of[a,b,c]){p.push(x.x,x.y,x.z);uv.push(x.x/r,x.y/r+x.z/r)}return}const m=(x,y)=>x.clone().add(y).setLength(r),ab=m(a,b),bc=m(b,c),ca=m(c,a);sp(a,ab,ca,n-1);sp(ab,b,bc,n-1);sp(ca,bc,c,n-1);sp(ab,bc,ca,n-1)};
+'0,11,5 0,5,1 0,1,7 0,7,10 0,10,11 1,5,9 5,11,4 11,10,2 10,7,6 7,1,8 3,9,4 3,4,2 3,2,6 3,6,8 3,8,9 4,9,5 2,4,11 6,2,10 8,6,7 9,8,1'.split(' ').forEach(f=>sp(...f.split(',').map(i=>v[i]),d));g.build(p,uv)});
+class Mesh extends Obj{constructor(g,m){super();this.geometry=g;this.material=m}}
+class Points extends Mesh{}class Line extends Mesh{}
+class Mat{constructor(o={}){this.opacity=1;this.size=1;Object.assign(this,o);if(!o.uniforms)this.color=new Col(o.color??0xffffff)}}
+class Basic extends Mat{}Basic.prototype.unlit=1;class PMat extends Basic{}class LMat extends Basic{}class SMat extends Mat{}
+class Light extends Obj{constructor(c,i=1){super();this.color=new Col(c);this.intensity=i}}
+class Hemi extends Light{constructor(c,g,i){super(c,i);this.ground=new Col(g)}}
+class Dir extends Light{constructor(c,i){super(c,i);this.position.set(0,1,0);this.target=new Obj();this.shadow={camera:{},mapSize:new V2()}}}
+class PLight extends Light{constructor(c,i,d){super(c,i);this.distance=d}}
+class Cam extends Obj{constructor(f,a,n,far){super();Object.assign(this,{fov:f,aspect:a,near:n,far});this.updateProjectionMatrix()}
+updateProjectionMatrix(){const{near:n,far:f}=this,t=1/Math.tan(this.fov*Math.PI/360);this.proj=new Float32Array([t/this.aspect,0,0,0,0,t,0,0,0,0,(f+n)/(n-f),-1,0,0,2*f*n/(n-f),0])}}
+class Tri{set(a,b,c){this.a=a;this.b=b;this.c=c}
+closestPointToPoint(p,o){const{a,b,c}=this,d=(x,y)=>x.clone().sub(y),ab=d(b,a),ac=d(c,a),ap=d(p,a),d1=ab.dot(ap),d2=ac.dot(ap);if(d1<=0&&d2<=0)return o.copy(a);
+const bp=d(p,b),d3=ab.dot(bp),d4=ac.dot(bp);if(d3>=0&&d4<=d3)return o.copy(b);const vc=d1*d4-d3*d2;if(vc<=0&&d1>=0&&d3<=0)return o.copy(a).addScaledVector(ab,d1/(d1-d3));
+const cp=d(p,c),d5=ab.dot(cp),d6=ac.dot(cp);if(d6>=0&&d5<=d6)return o.copy(c);const vb=d5*d2-d1*d6;if(vb<=0&&d2>=0&&d6<=0)return o.copy(a).addScaledVector(ac,d2/(d2-d6));
+const va=d3*d6-d5*d4;if(va<=0&&d4-d3>=0&&d5-d6>=0)return o.copy(b).addScaledVector(d(c,b),(d4-d3)/(d4-d3+d5-d6));const k=1/(va+vb+vc);return o.copy(a).addScaledVector(ab,vb*k).addScaledVector(ac,vc*k)}}
+class Ray{constructor(){this.origin=new V3();this.direction=new V3(0,0,-1)}at(t,v){return v.copy(this.origin).addScaledVector(this.direction,t)}
+distanceToPoint(p){const t=Math.max(0,p.clone().sub(this.origin).dot(this.direction));return this.at(t,new V3()).distanceTo(p)}
+distanceSqToSegment(a,b){let m=1e9;for(let i=0;i<=40;i++)m=Math.min(m,this.distanceToPoint(a.clone().lerp(b,i/40))**2);return m}}
+class Rc{constructor(){this.ray=new Ray()}
+setFromCamera(m,c){c.updateWorldMatrix();const e=c.matrixWorld.e,t=Math.tan(c.fov*Math.PI/360);this.ray.origin.set(e[12],e[13],e[14]);this.ray.direction.set(m.x*t*c.aspect,m.y*t,-1).transformDirection(c.matrixWorld)}
+intersectObjects(list){const out=[],{origin:o,direction:d}=this.ray;for(const root of list){root.updateMatrixWorld();root.traverse(m=>{if(!(m instanceof Mesh)||m instanceof Points||m instanceof Line)return;const g=m.geometry,e=m.matrixWorld.e,c=new V3(e[12],e[13],e[14]);
+if(this.ray.distanceToPoint(c)>g.sphere()*Math.max(m.scale.x,m.scale.y,m.scale.z)+.01)return;
+// raio levado ao espaço local: bem mais rápido em malhas grandes
+const inv=v=>{const f=i=>(v.x*e[i]+v.y*e[i+1]+v.z*e[i+2])/(e[i]**2+e[i+1]**2+e[i+2]**2);return[f(0),f(4),f(8)]},O=inv(o.clone().sub(c)),D=inv(d),p=g.attributes.position.array,I=g.index,n=I?I.length:p.length/3;let best=1e9,bf;
+for(let t=0;t<n;t+=3){const a=(I?I[t]:t)*3,b=(I?I[t+1]:t+1)*3,k=(I?I[t+2]:t+2)*3,ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2],vx=p[k]-p[a],vy=p[k+1]-p[a+1],vz=p[k+2]-p[a+2],hx=D[1]*vz-D[2]*vy,hy=D[2]*vx-D[0]*vz,hz=D[0]*vy-D[1]*vx,det=ux*hx+uy*hy+uz*hz;if(Math.abs(det)<1e-10)continue;
+const sx=O[0]-p[a],sy=O[1]-p[a+1],sz=O[2]-p[a+2],u=(sx*hx+sy*hy+sz*hz)/det;if(u<0||u>1)continue;const qx=sy*uz-sz*uy,qy=sz*ux-sx*uz,qz=sx*uy-sy*ux,v=(D[0]*qx+D[1]*qy+D[2]*qz)/det;if(v<0||u+v>1)continue;const dist=(vx*qx+vy*qy+vz*qz)/det;if(dist>0&&dist<best){best=dist;bf=[uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx]}}
+if(bf)out.push({object:m,distance:best,point:this.ray.at(best,new V3()),face:{normal:new V3(...bf).normalize()}})})}return out.sort((a,b)=>a.distance-b.distance)}}
+class Tex{constructor(img){this.image=img;const r={x:1,y:1,set(x,y){r.x=x;r.y=y}};this.repeat=r}}
+const VS=`attribute vec3 position,normal,color;attribute vec2 uv;uniform mat4 modelMatrix,viewMatrix,projectionMatrix;uniform vec2 rep;uniform float size,half_;varying vec3 w,n,vc;varying vec2 t;
+void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;n=mat3(modelMatrix)*normal;vc=color;t=uv*rep;gl_Position=projectionMatrix*viewMatrix*p;gl_PointSize=max(1.,size*half_/gl_Position.w);}`;
+const FS=`precision highp float;uniform vec3 col,cameraPosition,sunD,sunC,sky,gnd,fogC,plp[4],plc[4];uniform vec2 fogR;uniform float op,unlit,useFog,pld[4];uniform sampler2D map;varying vec3 w,n,vc;varying vec2 t;
+void main(){vec3 c=col*vc*pow(texture2D(map,t).rgb,vec3(2.2));if(unlit<.5){vec3 N=normalize(n);if(dot(N,cameraPosition-w)<0.)N=-N;vec3 l=mix(gnd,sky,N.y*.5+.5)+sunC*max(dot(N,sunD),0.);for(int i=0;i<4;i++){vec3 d=plp[i]-w;float r=length(d);l+=plc[i]*max(dot(N,d/r),0.)*max(0.,1.-r/pld[i]);}c*=l;}
+c=pow(max(c,0.),vec3(1./2.2));c=mix(c,fogC,useFog*smoothstep(fogR.x,fogR.y,length(cameraPosition-w)));gl_FragColor=vec4(c,op);}`;
+class Renderer{constructor(){this.domElement=document.createElement('canvas');gl=this.domElement.getContext('webgl',{antialias:true,alpha:false});this.shadowMap={};this.pr=1;this.progs=new Map();
+this.white=this.tex(null)}
+setPixelRatio(p){this.pr=p}
+setSize(w,h){const c=this.domElement;c.width=w*this.pr;c.height=h*this.pr;c.style.width=w+'px';c.style.height=h+'px'}
+tex(t){const g=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,g);if(t){gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,t.image);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)}else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));return g}
+program(m){const key=m.uniforms?m:'std';let P=this.progs.get(key);if(P)return P;const make=(k,s)=>{const o=gl.createShader(k);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o};
+const id=gl.createProgram(),H='precision highp float;uniform vec3 cameraPosition;uniform mat4 modelMatrix,modelViewMatrix,projectionMatrix,viewMatrix;';
+gl.attachShader(id,make(gl.VERTEX_SHADER,m.uniforms?H+'attribute vec3 position;'+m.vertexShader:VS));gl.attachShader(id,make(gl.FRAGMENT_SHADER,m.uniforms?'precision highp float;uniform vec3 cameraPosition;'+m.fragmentShader:FS));gl.linkProgram(id);if(!gl.getProgramParameter(id,gl.LINK_STATUS))console.error(gl.getProgramInfoLog(id));
+const u={},a={};P={id,u:n=>n in u?u[n]:u[n]=gl.getUniformLocation(id,n),a:n=>n in a?a[n]:a[n]=gl.getAttribLocation(id,n)};this.progs.set(key,P);return P}
+render(scene,cam){scene.updateMatrixWorld();cam.updateWorldMatrix();const e=cam.matrixWorld.e,eye=[e[12],e[13],e[14]],view=new Float32Array([e[0],e[4],e[8],0,e[1],e[5],e[9],0,e[2],e[6],e[10],0,0,0,0,1]);
+for(let i=0;i<3;i++)view[12+i]=-(view[i]*eye[0]+view[4+i]*eye[1]+view[8+i]*eye[2]);
+const solid=[],glass=[],L={pl:[]};(function walk(o){if(!o.visible)return;if(o instanceof Mesh)(o.material.transparent?glass:solid).push(o);else if(o instanceof Hemi)L.h=o;else if(o instanceof Dir)L.d=o;else if(o instanceof PLight)L.pl.push(o);o.children.forEach(walk)})(scene);
+const c3=(c,k)=>[c.r*k,c.g*k,c.b*k],f=scene.fog,sd=L.d.position.clone().sub(L.d.target.position).normalize(),plp=[],plc=[],pld=[];
+for(let i=0;i<4;i++){const l=L.pl[i];if(l){const m=l.matrixWorld.e;plp.push(m[12],m[13],m[14]);plc.push(...c3(l.color,l.intensity));pld.push(l.distance)}else{plp.push(0,-999,0);plc.push(0,0,0);pld.push(1)}}
+gl.viewport(0,0,this.domElement.width,this.domElement.height);gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+let cur,on=[];
+for(const o of[...solid,...glass]){const m=o.material,g=o.geometry,P=this.program(m),U=P.u;
+if(cur!==P){cur=P;gl.useProgram(P.id);gl.uniformMatrix4fv(U('projectionMatrix'),false,cam.proj);gl.uniformMatrix4fv(U('viewMatrix'),false,view);gl.uniform3fv(U('cameraPosition'),eye);
+if(!m.uniforms){gl.uniform3f(U('sunD'),sd.x,sd.y,sd.z);gl.uniform3fv(U('sunC'),c3(L.d.color,L.d.intensity));gl.uniform3fv(U('sky'),c3(L.h.color,L.h.intensity));gl.uniform3fv(U('gnd'),c3(L.h.ground,L.h.intensity));gl.uniform3fv(U('fogC'),c3(f.color,1));gl.uniform2f(U('fogR'),f.near,f.far);gl.uniform3fv(U('plp[0]'),plp);gl.uniform3fv(U('plc[0]'),plc);gl.uniform1fv(U('pld[0]'),pld)}}
+gl.uniformMatrix4fv(U('modelMatrix'),false,o.matrixWorld.e);
+if(m.uniforms){gl.uniformMatrix4fv(U('modelViewMatrix'),false,mm(view,o.matrixWorld.e));for(const k in m.uniforms){const v=m.uniforms[k].value;if(typeof v=='number')gl.uniform1f(U(k),v);else if(Array.isArray(v))gl.uniform4fv(U(k+'[0]'),v.flatMap(a=>[a.x,a.y,a.z,a.w]));else if('r'in v)gl.uniform3f(U(k),v.r,v.g,v.b);else gl.uniform3f(U(k),v.x,v.y,v.z)}}
+else{const t=m.map;if(t&&!t.gl){t.gl=this.tex(t);t.wrapped=0}gl.bindTexture(gl.TEXTURE_2D,t?t.gl:this.white);
+gl.uniform2f(U('rep'),t?t.repeat.x:1,t?t.repeat.y:1);if(t&&t.wrapS&&!t.wrapped){t.wrapped=1;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT)}
+gl.uniform3f(U('col'),m.color.r,m.color.g,m.color.b);gl.uniform1f(U('op'),m.transparent?m.opacity:1);gl.uniform1f(U('unlit'),m.unlit?1:0);gl.uniform1f(U('useFog'),m.fog===false?0:1);gl.uniform1f(U('size'),o instanceof Points?m.size:1);gl.uniform1f(U('half_'),this.domElement.height/2)}
+on.forEach(i=>gl.disableVertexAttribArray(i));on=[];
+for(const[name,n,attr]of[['position',3,'position'],['normal',3,'normal'],['uv',2,'uv'],['color',3,m.vertexColors?'color':null]]){const i=P.a(name);if(i<0)continue;const a=g.attributes[attr];
+if(!a){if(name=='color')gl.vertexAttrib3f(i,1,1,1);else gl.vertexAttrib3f(i,0,name=='normal'?1:0,0);continue}
+if(!a.buf){a.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,a.buf);gl.bufferData(gl.ARRAY_BUFFER,a.array,gl.DYNAMIC_DRAW);a.sent=a.ver}else{gl.bindBuffer(gl.ARRAY_BUFFER,a.buf);if(a.sent!==a.ver){gl.bufferSubData(gl.ARRAY_BUFFER,0,a.array);a.sent=a.ver}}
+gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,0,0);on.push(i)}
+m.transparent?gl.enable(gl.BLEND):gl.disable(gl.BLEND);m.depthTest===false?gl.disable(gl.DEPTH_TEST):gl.enable(gl.DEPTH_TEST);gl.depthMask(m.depthWrite!==false);
+if(m.polygonOffset){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-4,-4)}else gl.disable(gl.POLYGON_OFFSET_FILL);
+let I=g.index;const count=g.attributes.position.count,mode=o instanceof Points?gl.POINTS:o instanceof Line?gl.LINE_STRIP:gl.TRIANGLES;
+if(I){if(!g.ib){if(count>65535)gl.getExtension('OES_element_index_uint');g.ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,g.ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,count>65535?new Uint32Array(I):new Uint16Array(I),gl.STATIC_DRAW)}else gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,g.ib);gl.drawElements(mode,I.length,count>65535?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT,0)}
+else gl.drawArrays(mode,0,Math.min(count,g.range))}}}
+window.THREE={Vector2:V2,Vector3:V3,Vector4:V4,Quaternion:Qt,Euler:Eu,Color:Col,Group:Obj,Scene:Obj,Mesh,Points,Line,BufferGeometry:Geo,BufferAttribute:Attr,Float32BufferAttribute:FAttr,
+PlaneGeometry:Plane,SphereGeometry:Sphere,CylinderGeometry:Cyl,ConeGeometry:Cone,CircleGeometry:Circle,RingGeometry:Ring,TorusGeometry:Torus,BoxGeometry:Box,IcosahedronGeometry:Ico,
+MeshStandardMaterial:Mat,MeshPhongMaterial:Mat,MeshBasicMaterial:Basic,PointsMaterial:PMat,LineBasicMaterial:LMat,ShaderMaterial:SMat,HemisphereLight:Hemi,DirectionalLight:Dir,PointLight:PLight,PerspectiveCamera:Cam,
+Fog:class{constructor(c,n,f){this.color=new Col(c);this.near=n;this.far=f}},CanvasTexture:Tex,Raycaster:Rc,Triangle:Tri,WebGLRenderer:Renderer,BackSide:1,DoubleSide:2,RepeatWrapping:1,sRGBEncoding:1,ACESFilmicToneMapping:1,NoToneMapping:0,PCFSoftShadowMap:1};
+})();
+</script>
 <script>
 const $=id=>document.getElementById(id),V=THREE.Vector3,rnd=(a,b)=>a+Math.random()*(b-a),G=9.81;
 const Q=[{px:.5,sh:0,w:40,p:80,d:0},{px:.75,sh:0,w:80,p:160,d:.3},{px:1,sh:1024,w:120,p:300,d:.6},{px:1.5,sh:2048,w:180,p:500,d:1},{px:2,sh:4096,w:256,p:900,d:1}];
